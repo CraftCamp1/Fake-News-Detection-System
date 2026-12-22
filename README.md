@@ -179,6 +179,8 @@ python -m fnd media photo.jpg --json
 python -m fnd version
 ```
 
+With `--jsonl`, each line is plain article text or a JSON object with a string `text` field and an optional `id`; `-` reads stdin. Lines are read one at a time and each result is printed as soon as it is ready. A line that is too short or is broken JSON gets an `error` row, the rest still run, and the exit code is 1.
+
 Or install the published package from PyPI:
 
 ```bash
