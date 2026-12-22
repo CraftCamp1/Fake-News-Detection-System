@@ -225,11 +225,14 @@ def build_report(payload: dict) -> str:
         add("| ID | Expected | RoBERTa said | Confidence | Text (start) |")
         add("| --- | --- | --- | ---: | --- |")
         for row in confident_wrong:
-            snippet = row["text_excerpt"].replace("|", "\\|")
-            add(
-                f"| {row['id']} | {row['expected']} | {row['label']} | "
-                f"{row['confidence']}% | {snippet} |"
+            cells = (
+                row["id"],
+                row["expected"],
+                row["label"],
+                f"{row['confidence']}%",
+                row["text_excerpt"],
             )
+            add("| " + " | ".join(_markdown_cell(cell) for cell in cells) + " |")
     add("")
     add("## Satire behaviour")
     add("")
@@ -243,10 +246,14 @@ def build_report(payload: dict) -> str:
     for row in results:
         if row["category"] != "satire":
             continue
-        add(
-            f"| {row['id']} | {_cell(row['web'])} | {_cell(row['transformer'])} | "
-            f"{_cell(row['legacy'])} | {_cell(row['pipeline'])} |"
+        cells = (
+            row["id"],
+            _cell(row["web"]),
+            _cell(row["transformer"]),
+            _cell(row["legacy"]),
+            _cell(row["pipeline"]),
         )
+        add("| " + " | ".join(_markdown_cell(cell) for cell in cells) + " |")
     add("")
     add("## Full table")
     add("")

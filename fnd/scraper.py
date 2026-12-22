@@ -12,7 +12,7 @@ import logging
 import socket
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +68,16 @@ def _is_blocked_address(address: str) -> bool:
         or ip.is_multicast
         or ip.is_reserved
         or ip.is_unspecified
+        or not ip.is_global
     )
+
+
+def _addresses(host, resolver):
+    try:
+        ipaddress.ip_address(host)
+        return [host]
+    except ValueError:
+        return [str(a) for a in resolver(host)]
 
 
 def validate_url(
@@ -103,7 +112,7 @@ def validate_url(
         return candidate
 
     try:
-        addresses = list((resolver or _default_resolver)(host))
+        addresses = _addresses(host, resolver or _default_resolver)
     except OSError as exc:
         raise UnsafeURLError(f"The host name could not be resolved: {exc}") from exc
 
@@ -114,6 +123,83 @@ def validate_url(
         if _is_blocked_address(address):
             raise UnsafeURLError("The URL points at a private or reserved address.")
     return candidate
+
+
+MAX_RESPONSE_BYTES = 5_000_000
+_REDIRECTS = {301, 302, 303, 307, 308}
+
+
+def _resolve_validated(host, port, *, allow_private, resolver):
+    addresses = _addresses(host, resolver)
+    if not addresses:
+        raise UnsafeURLError(f"could not resolve host: {host}")
+    if not allow_private:
+        for address in addresses:
+            if _is_blocked_address(address):
+                raise UnsafeURLError(f"URL resolves to a non-public address: {host}")
+    return addresses[0]
+
+
+def fetch_url_pinned(url, *, timeout=15, allow_private=False, resolver=None, transport=None, max_redirects=5):
+    """Fetch *url* connecting only to an IP validated in the same step.
+
+    Every redirect hop is re-validated and re-pinned, closing the
+    DNS-rebinding / redirect-to-private TOCTOU gap. ``transport`` is a
+    test seam: callable(ip, port, use_tls, host, path, headers, timeout)
+    returning (status, headers_dict_lowercase, body_bytes).
+    """
+    resolver = resolver or _default_resolver
+    current = validate_url(url, allow_private=allow_private, resolver=resolver)
+    for _ in range(max_redirects + 1):
+        parsed = urlparse(current)
+        host = parsed.hostname or ""
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        ip = _resolve_validated(host, port, allow_private=allow_private, resolver=resolver)
+        path = parsed.path or "/"
+        if parsed.query:
+            path += "?" + parsed.query
+        headers = {"Host": host, "User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"}
+        if transport is not None:
+            status, resp_headers, body = transport(ip, port, parsed.scheme == "https", host, path, headers, timeout)
+        else:
+            status, resp_headers, body = _http_transport(ip, port, parsed.scheme == "https", host, path, headers, timeout)
+        if status in _REDIRECTS:
+            location = resp_headers.get("location")
+            if not location:
+                raise UnsafeURLError("redirect without a Location header")
+            current = validate_url(urljoin(current, location), allow_private=allow_private, resolver=resolver)
+            continue
+        if status >= 400:
+            raise UnsafeURLError(f"fetch failed with HTTP {status}")
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise UnsafeURLError("response body too large")
+        charset = "utf-8"
+        ctype = resp_headers.get("content-type", "")
+        if "charset=" in ctype:
+            charset = ctype.split("charset=", 1)[1].split(";")[0].strip() or charset
+        return current, body.decode(charset, errors="replace")
+    raise UnsafeURLError("too many redirects")
+
+
+def _http_transport(ip, port, use_tls, host, path, headers, timeout):
+    import http.client
+    import ssl
+
+    if use_tls:
+        context = ssl.create_default_context()
+        raw = socket.create_connection((ip, port), timeout=timeout)
+        sock = context.wrap_socket(raw, server_hostname=host)
+        conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=context)
+        conn.sock = sock
+    else:
+        conn = http.client.HTTPConnection(ip, port, timeout=timeout)
+    try:
+        conn.request("GET", path, headers=headers)
+        response = conn.getresponse()
+        body = response.read(MAX_RESPONSE_BYTES + 1)
+        return response.status, {k.lower(): v for k, v in response.getheaders()}, body
+    finally:
+        conn.close()
 
 
 def scrape_url(
@@ -142,8 +228,9 @@ def scrape_url(
     config.fetch_images = False
 
     try:
-        article = Article(safe_url, config=config)
-        article.download()
+        final_url, html = fetch_url_pinned(safe_url, timeout=timeout, allow_private=allow_private, resolver=resolver)
+        article = Article(final_url, config=config)
+        article.set_html(html)
         article.parse()
     except Exception as exc:  # noqa: BLE001 - network and parser errors are expected
         logger.warning("Could not scrape %s: %s", safe_url, exc)

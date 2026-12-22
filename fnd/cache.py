@@ -7,8 +7,8 @@ If Redis is missing or down, the app falls back to the in-memory cache.
 
 from __future__ import annotations
 
+import json
 import logging
-import pickle
 import threading
 import time
 from typing import Protocol
@@ -68,7 +68,7 @@ class RedisCache:
         url: str,
         ttl_seconds: int,
         *,
-        prefix: str = "fnd:",
+        prefix: str = "fnd:v2:",
         max_entries: int = 1024,
     ) -> None:
         self.ttl = max(0, ttl_seconds)
@@ -97,7 +97,7 @@ class RedisCache:
             raw = self._client.get(self.prefix + key)
             if raw is None:
                 return None
-            return pickle.loads(raw)  # noqa: S301 - value came from our own cache
+            return json.loads(raw)
         except Exception as exc:  # noqa: BLE001 - never break a request
             logger.warning("Redis cache get failed (%s); using fallback", exc)
             return self._fallback.get(key)
@@ -109,7 +109,7 @@ class RedisCache:
             self._fallback.set(key, value)
             return
         try:
-            self._client.setex(self.prefix + key, self.ttl, pickle.dumps(value))
+            self._client.setex(self.prefix + key, self.ttl, json.dumps(value))
         except Exception as exc:  # noqa: BLE001
             logger.warning("Redis cache set failed (%s); using fallback", exc)
             self._fallback.set(key, value)

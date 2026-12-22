@@ -58,15 +58,13 @@ _LOCK = threading.Lock()
 
 
 def _headline(text: str) -> str:
-    cleaned = normalize_whitespace(text)
-    if not cleaned:
+    lines = filter(None, map(normalize_whitespace, (text or "").splitlines()))
+    first_line = next(lines, "")
+    if not first_line:
         return ""
-    for line in (text or "").splitlines():
-        if line.strip():
-            candidate = normalize_whitespace(line)
-            if candidate:
-                return candidate[:300]
-    first = re.split(r"(?<=[.!?])\s+", cleaned, maxsplit=1)[0]
+    if len(first_line) <= 200 and next(lines, ""):
+        return first_line
+    first = re.split(r"(?<=[.!?])\s+", first_line, maxsplit=1)[0]
     return first[:300]
 
 

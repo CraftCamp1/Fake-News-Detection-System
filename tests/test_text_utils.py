@@ -57,3 +57,59 @@ def test_legacy_preprocess_removes_stopwords():
 
 def test_fallback_stopwords_are_useful():
     assert {"the", "and", "of"} <= FALLBACK_STOPWORDS
+
+
+def _missing_corpora_nltk(monkeypatch):
+    """Install a fake ``nltk`` whose corpora are missing; return the download calls."""
+    import sys
+    import types
+
+    from fnd import text_utils
+
+    downloads: list[str] = []
+
+    def missing(*_args, **_kwargs):
+        raise LookupError("corpus not installed")
+
+    class Lemmatizer:
+        lemmatize = staticmethod(missing)
+
+    nltk = types.ModuleType("nltk")
+    nltk.download = lambda name, quiet=False: downloads.append(name)
+    corpus = types.ModuleType("nltk.corpus")
+    corpus.stopwords = types.SimpleNamespace(words=missing)
+    stem = types.ModuleType("nltk.stem")
+    stem.WordNetLemmatizer = Lemmatizer
+    nltk.corpus, nltk.stem = corpus, stem
+    monkeypatch.setitem(sys.modules, "nltk", nltk)
+    monkeypatch.setitem(sys.modules, "nltk.corpus", corpus)
+    monkeypatch.setitem(sys.modules, "nltk.stem", stem)
+    monkeypatch.setattr(text_utils, "_stopwords", None)
+    monkeypatch.setattr(text_utils, "_lemmatizer", None)
+    return downloads
+
+
+def test_legacy_preprocess_without_download_uses_builtin_stopwords(monkeypatch):
+    downloads = _missing_corpora_nltk(monkeypatch)
+
+    cleaned = legacy_preprocess("the government of the country", allow_download=False)
+
+    assert downloads == []
+    assert cleaned.split() == [word for word in ("government", "country") if word not in FALLBACK_STOPWORDS]
+
+
+def test_offline_detector_never_downloads_nltk_corpora(monkeypatch, tmp_path):
+    from dataclasses import replace
+
+    from fnd.config import Settings
+    from fnd.detector import Detector
+
+    downloads = _missing_corpora_nltk(monkeypatch)
+    settings = replace(Settings(), offline=True, enable_legacy=True)
+    legacy = Detector.from_settings(settings, base_dir=tmp_path).legacy
+    legacy._vector = type("Vector", (), {"transform": staticmethod(lambda texts: texts)})()
+    legacy._model = type("Model", (), {"predict": staticmethod(lambda features: [1])})()
+
+    legacy.predict("the government of the country")
+
+    assert downloads == []

@@ -29,6 +29,8 @@ def _configure_logging(debug: bool) -> None:
         level=level,
         format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
     )
+    for name in ("ddgs", "httpx", "primp"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def create_app(
@@ -93,17 +95,23 @@ def create_app(
         if settings.api_auth_enabled:
             provided = security.extract_api_key(request.headers)
             if not security.key_is_valid(provided, settings.api_keys):
+                if rate_limiter.enabled:
+                    result = rate_limiter.check("auth:" + (request.remote_addr or "unknown"))
+                    g.rate_limit_headers = result.headers()
+                    if not result.allowed:
+                        response = jsonify({"error": "rate limit exceeded; try again later"})
+                        response.status_code = 429
+                        response.headers.update(result.headers())
+                        response.headers["Retry-After"] = str(result.reset_seconds)
+                        return response
                 return (
                     jsonify({"error": "invalid or missing API key; use X-API-Key"}),
                     401,
                     {"WWW-Authenticate": "Bearer"},
                 )
         if rate_limiter.enabled:
-            if settings.trust_proxy:
-                forwarded = request.headers.get("X-Forwarded-For", "")
-                identifier = forwarded.split(",")[0].strip() or request.remote_addr or "unknown"
-            else:
-                identifier = request.remote_addr or "unknown"
+            # ProxyFix resolves remote_addr from the trusted hop; never trust the spoofable leftmost X-Forwarded-For entry.
+            identifier = request.remote_addr or "unknown"
             provided = security.extract_api_key(request.headers)
             if provided:
                 identifier = "key:" + hashlib.sha256(provided.encode("utf-8")).hexdigest()[:16]

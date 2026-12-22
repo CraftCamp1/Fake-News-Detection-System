@@ -58,10 +58,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- `fnd check --jsonl` reads its input line by line instead of loading the whole file, and prints each result as soon as it is ready. A line that starts with `{` but is not valid JSON, a JSON array, or a non-string `text` now gets an error row instead of being scored as article text.
+### Fixed
 
+- `fnd check --jsonl` reads its input line by line instead of loading the whole file, and prints each result as soon as it is ready. A line that starts with `{` but is not valid JSON, a JSON array, or a non-string `text` now gets an error row instead of being scored as article text.
+- The legacy TF-IDF fallback no longer downloads NLTK corpora in offline mode (`FND_OFFLINE=true` or `fnd check --offline`); it uses the built-in stopword list when the corpora are missing.
 - The in-memory audit store now keeps only the newest 1,000 bundles, so a long-running server without `FND_AUDIT_SQLITE_PATH` or `FND_DATABASE_URL` no longer grows without limit.
 - API responses rejected with 401 or 429 now have a valid `X-Request-ID`, and their log line shows the same ID.
+
 - `SECURITY.md` no longer says the app has no authentication; it now documents optional `FND_API_KEYS` and open HTML form routes.
 - The image classifier label check matched `ai` inside words such as `portrait`; it now compares whole tokens and known phrases.
 - The Gemini OpenAI-compatible base URL (`/v1beta/openai`) is kept as is. It no longer gets an extra `/v1` path.

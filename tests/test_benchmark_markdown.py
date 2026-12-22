@@ -80,3 +80,42 @@ def test_markdown_format_preserves_output_files(monkeypatch, tmp_path, capsys):
     assert "[01/1]" in markdown.err
     assert default_json["results"] == json.loads(output.read_text(encoding="utf-8"))["results"]
     assert markdown.out.rstrip() in report.read_text(encoding="utf-8")
+
+
+def test_report_tables_escape_multiline_values():
+    results = [
+        {
+            "id": "sat|ire\nrow",
+            "category": "satire",
+            "expected": "Satire",
+            "hits": {"transformer": False},
+            "web": {"note": "none|line\nbreak"},
+            "transformer": {"label": "Fake", "confidence": 90},
+            "legacy": {},
+            "pipeline": {"label": "Satire"},
+        }
+    ]
+    payload = {
+        "results": results,
+        "summary": runner.summarize([]),
+        "generated_at": "2026-01-01",
+        "environment": "test",
+        "dataset": "test.jsonl",
+        "web_enabled": False,
+        "confident_wrong": [
+            {
+                "id": "wrong|id\nline",
+                "expected": "Real",
+                "label": "Fake",
+                "confidence": 100,
+                "text_excerpt": "a|b\nc",
+            }
+        ],
+    }
+
+    lines = runner.build_report(payload).splitlines()
+
+    assert "| wrong&#124;id line | Real | Fake | 100% | a&#124;b c |" in lines
+    assert (
+        "| sat&#124;ire row | - (none&#124;line break) | Fake (90%) | - | Satire |"
+    ) in lines

@@ -62,8 +62,31 @@ def test_health_is_degraded_without_backends():
     app = create_app(settings, detector=Detector(settings))
     with app.test_client() as empty_client:
         response = empty_client.get("/health")
+        ready = empty_client.get("/readyz")
     assert response.status_code == 503
     assert response.get_json()["status"] == "degraded"
+    assert ready.status_code == 503
+    assert ready.get_json()["status"] == "not_ready"
+
+
+@pytest.mark.parametrize("suffix", ["", "/export"])
+def test_missing_audit_record_returns_json_404(client, suffix):
+    response = client.get(f"/api/audit/missing{suffix}")
+    assert response.status_code == 404
+    assert response.get_json() == {"error": "audit record not found"}
+
+
+@pytest.mark.parametrize("path", ["/api/analyze-media", "/analyze-media"])
+def test_disabled_media_check_returns_service_unavailable(path):
+    settings = Settings(offline=True, enable_media_check=False)
+    app = create_app(settings, detector=Detector(settings, transformer=FakeModel()))
+    response = app.test_client().post(path)
+    assert response.status_code == 503
+    if path.startswith("/api/"):
+        assert response.get_json() == {"error": "Media analysis is disabled."}
+    else:
+        assert response.mimetype == "text/html"
+        assert b"Media analysis is disabled." in response.data
 
 
 def test_predict_with_text_shows_verdict(client):
@@ -147,6 +170,18 @@ def test_rejected_api_key_keeps_request_id(caplog):
     assert response.status_code == 401
     assert response.headers["X-Request-ID"] == "abc-123"
     assert "request id=abc-123 method=POST path=/api/predict status=401" in caplog.text
+
+
+def test_oversized_api_request_replaces_invalid_request_id(client):
+    client.application.config["MAX_CONTENT_LENGTH"] = 100
+    response = client.post(
+        "/api/predict", json={"text": "x" * 200}, headers={"X-Request-ID": "invalid id"}
+    )
+    assert response.status_code == 413
+    assert "too large" in response.get_json()["error"]
+    request_id = response.headers["X-Request-ID"]
+    assert len(request_id) == 16
+    assert request_id.isalnum()
 
 
 def test_rate_limited_request_gets_request_id(caplog):
