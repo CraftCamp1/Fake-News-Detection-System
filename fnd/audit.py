@@ -200,13 +200,19 @@ class AuditStore:
             return None
 
     def list(self, limit: int = 20) -> list[dict]:
+        if limit <= 0:
+            return []
         if not self.sqlite_path:
-            return list(self._memory.values())[-max(0, limit) :]
+            return sorted(
+                self._memory.values(),
+                key=lambda record: str(record.get("created_at", "")),
+                reverse=True,
+            )[:limit]
         try:
             with sqlite3.connect(self.sqlite_path) as connection:
                 rows = connection.execute(
                     "SELECT record_json FROM audits ORDER BY created_at DESC LIMIT ?",
-                    (max(0, limit),),
+                    (limit,),
                 ).fetchall()
         except sqlite3.Error:
             return []
