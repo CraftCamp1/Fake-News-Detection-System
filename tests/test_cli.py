@@ -147,6 +147,36 @@ def test_cli_check_jsonl_reads_stdin(monkeypatch, capsys):
     assert rows[0]["label"] == "Fake"
 
 
+def test_cli_check_jsonl_reports_broken_json_rows(monkeypatch, tmp_path, capsys):
+    _fake_detector(monkeypatch)
+    batch = tmp_path / "articles.jsonl"
+    lines = ['{"text": "' + ARTICLE, json.dumps({"text": 42}), "[1, 2]", "[Breaking] " + ARTICLE]
+    batch.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert cli.main(["check", "--jsonl", str(batch)]) == 1
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [row["line"] for row in rows] == [1, 2, 3, 4]
+    assert "not valid JSON" in rows[0]["error"]
+    assert "label" not in rows[0]
+    assert "must be a string" in rows[1]["error"]
+    assert "JSON object" in rows[2]["error"]
+    assert rows[3]["label"] == "Fake"
+
+
+class _LineStream(io.StringIO):
+    def read(self, *args):
+        raise AssertionError("the batch must be read line by line")
+
+
+def test_cli_check_jsonl_streams_large_input(monkeypatch, capsys):
+    _fake_detector(monkeypatch)
+    lines = [json.dumps({"id": n, "text": ARTICLE}) if n % 3 else "" for n in range(1, 601)]
+    monkeypatch.setattr("sys.stdin", _LineStream("\n".join(lines) + "\n"))
+    assert cli.main(["check", "--jsonl", "-"]) == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert len(rows) == 400
+    assert all(row["line"] == row["id"] for row in rows)
+
+
 def test_cli_check_jsonl_missing_file_and_mixed_input(tmp_path, capsys):
     assert cli.main(["check", "--jsonl", str(tmp_path / "missing.jsonl")]) == 2
     assert "Could not read" in capsys.readouterr().err
