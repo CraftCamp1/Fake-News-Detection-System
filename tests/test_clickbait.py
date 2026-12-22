@@ -76,6 +76,19 @@ def test_a_number_on_its_own_is_only_a_small_signal(detector):
     assert result["signals"] == ["number in headline"]
 
 
+def test_sensational_article_body_does_not_affect_neutral_headline(detector):
+    headline = (
+        "The central bank left interest rates unchanged on Thursday "
+        "and said inflation remained within its target range."
+    )
+    article = "What happened next will blow your mind! You won't believe it!"
+
+    result = detector.analyze(f"{headline} {article}")
+
+    assert result == detector.analyze(f"{headline}\n{article}")
+    assert result["label"] == "not_clickbait"
+
+
 def test_a_question_headline_is_only_a_small_signal(detector):
     result = detector.analyze("Is this really the final decision???")
 
