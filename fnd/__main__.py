@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 
@@ -93,41 +94,53 @@ def _cmd_check(args: argparse.Namespace) -> int:
     return 1 if verdict.is_error else 0
 
 
-def _batch_row(line: str, number: int) -> tuple[dict, str]:
-    """Turn one batch line into an output row and the text to check."""
+def _batch_row(line: str, number: int) -> tuple[dict, str, str | None]:
+    """Turn one batch line into an output row, the text to check and an error, if any."""
     row: dict = {"line": number}
-    text = line
-    if line.startswith("{"):
-        try:
-            item = json.loads(line)
-        except json.JSONDecodeError:
-            item = None
-        if isinstance(item, dict):
-            if "id" in item:
-                row["id"] = item["id"]
-            text = str(item.get("text") or "")
-    return row, text.strip()
+    if not line.startswith(("{", "[")):
+        return row, line, None
+    try:
+        item = json.loads(line)
+    except json.JSONDecodeError as exc:
+        if line.startswith("["):
+            return row, line, None
+        return row, "", f"Line is not valid JSON: {exc.msg}."
+    if not isinstance(item, dict):
+        return row, "", 'Expected a JSON object with a "text" field.'
+    if "id" in item:
+        row["id"] = item["id"]
+    text = item.get("text", "")
+    if not isinstance(text, str):
+        return row, "", 'The "text" field must be a string.'
+    return row, text.strip(), None
 
 
 def _cmd_check_batch(args: argparse.Namespace, settings: Settings) -> int:
     if args.jsonl == "-":
-        lines = sys.stdin.read().splitlines()
-    else:
-        path = Path(args.jsonl)
-        try:
-            lines = path.read_text(encoding="utf-8").splitlines()
-        except OSError as exc:
-            print(f"Could not read {path}: {exc}", file=sys.stderr)
-            return 2
+        return _check_lines(sys.stdin, settings)
+    path = Path(args.jsonl)
+    try:
+        handle = path.open(encoding="utf-8")
+    except OSError as exc:
+        print(f"Could not read {path}: {exc}", file=sys.stderr)
+        return 2
+    with handle:
+        return _check_lines(handle, settings)
+
+
+def _check_lines(lines: Iterable[str], settings: Settings) -> int:
+    """Check one line at a time, so a large batch is never held in memory."""
     detector = None
     failed = False
     for number, raw in enumerate(lines, start=1):
         line = raw.strip()
         if not line:
             continue
-        row, text = _batch_row(line, number)
-        if len(text) < MIN_ARTICLE_CHARS:
-            row["error"] = "Add at least a few sentences of news text to analyse."
+        row, text, error = _batch_row(line, number)
+        if error is None and len(text) < MIN_ARTICLE_CHARS:
+            error = "Add at least a few sentences of news text to analyse."
+        if error:
+            row["error"] = error
             failed = True
         else:
             if detector is None:
@@ -135,7 +148,7 @@ def _cmd_check_batch(args: argparse.Namespace, settings: Settings) -> int:
             verdict = detector.analyze(text)
             row.update(verdict.to_dict())
             failed = failed or verdict.is_error
-        print(json.dumps(row, ensure_ascii=False))
+        print(json.dumps(row, ensure_ascii=False), flush=True)
     return 1 if failed else 0
 
 
