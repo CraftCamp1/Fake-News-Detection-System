@@ -29,6 +29,8 @@ def _configure_logging(debug: bool) -> None:
         level=level,
         format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
     )
+    for name in ("ddgs", "httpx", "primp"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def create_app(
