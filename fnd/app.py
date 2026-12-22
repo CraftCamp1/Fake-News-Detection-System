@@ -101,11 +101,8 @@ def create_app(
                     {"WWW-Authenticate": "Bearer"},
                 )
         if rate_limiter.enabled:
-            if settings.trust_proxy:
-                forwarded = request.headers.get("X-Forwarded-For", "")
-                identifier = forwarded.split(",")[0].strip() or request.remote_addr or "unknown"
-            else:
-                identifier = request.remote_addr or "unknown"
+            # ProxyFix resolves remote_addr from the trusted hop; never trust the spoofable leftmost X-Forwarded-For entry.
+            identifier = request.remote_addr or "unknown"
             provided = security.extract_api_key(request.headers)
             if provided:
                 identifier = "key:" + hashlib.sha256(provided.encode("utf-8")).hexdigest()[:16]
