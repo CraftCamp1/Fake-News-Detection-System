@@ -19,9 +19,10 @@ logger = logging.getLogger(__name__)
 class LegacyClassifier:
     """TF-IDF + linear model used when the transformer is unavailable."""
 
-    def __init__(self, model_path: Path, vector_path: Path) -> None:
+    def __init__(self, model_path: Path, vector_path: Path, allow_download: bool = True) -> None:
         self.model_path = Path(model_path)
         self.vector_path = Path(vector_path)
+        self.allow_download = allow_download
         self._model = None
         self._vector = None
         self._load_error: str | None = None
@@ -69,7 +70,7 @@ class LegacyClassifier:
         if not self.load():
             raise RuntimeError(self._load_error or "the fallback model is unavailable")
 
-        features = self._vector.transform([legacy_preprocess(text)])
+        features = self._vector.transform([legacy_preprocess(text, allow_download=self.allow_download)])
         prediction = int(self._model.predict(features)[0])
 
         raw_score = 0.0

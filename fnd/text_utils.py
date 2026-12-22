@@ -109,13 +109,15 @@ def _load_nltk(allow_download: bool = True) -> tuple[frozenset[str], object | No
     return _stopwords, _lemmatizer
 
 
-def legacy_preprocess(text: str) -> str:
+def legacy_preprocess(text: str, allow_download: bool = True) -> str:
     """Normalise text the same way for training and inference.
 
     Using one function for both removes the classic train/serve skew.
+    With ``allow_download=False`` missing NLTK corpora are not fetched, and the
+    built-in stopwords are used instead.
     """
     cleaned = _NON_LETTERS_RE.sub(" ", normalize_whitespace(text)).lower()
-    stopwords, lemmatize = _load_nltk()
+    stopwords, lemmatize = _load_nltk(allow_download=allow_download)
     tokens = [token for token in cleaned.split() if len(token) > 1 and token not in stopwords]
     if lemmatize is not None:
         tokens = [lemmatize(token) for token in tokens]

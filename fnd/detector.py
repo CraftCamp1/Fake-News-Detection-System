@@ -168,7 +168,9 @@ class Detector:
 
         legacy = None
         if settings.enable_legacy:
-            legacy = LegacyClassifier(root / "model.pkl", root / "vector.pkl")
+            legacy = LegacyClassifier(
+                root / "model.pkl", root / "vector.pkl", allow_download=not settings.offline
+            )
 
         web_checker = None
         if settings.web_enabled:
