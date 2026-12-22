@@ -78,4 +78,3 @@ ignore = ["E501", "B008"]
 
 [tool.coverage.run]
 source = ["fnd"]
-omit = ["fnd/app.py"]
