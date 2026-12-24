@@ -355,11 +355,21 @@ def _save_audit(
     return record
 
 
+_FORM_MIMETYPES = ("multipart/form-data", "application/x-www-form-urlencoded")
+
+
 def _json_object_body() -> dict | None:
-    """Return the parsed JSON body when it is an object (or empty/absent)."""
-    raw = request.get_json(silent=True)
-    if raw is None:
+    """Return the JSON body as a dict.
+
+    An absent or blank body, or a form post, gives ``{}``. Any other body must be a JSON
+    object, whatever its content type: ``null``, an array, a scalar or malformed JSON
+    gives ``None``, so the caller can say "JSON body must be an object."
+    """
+    if request.mimetype in _FORM_MIMETYPES:
         return {}
+    if not request.get_data(cache=True).strip():
+        return {}
+    raw = request.get_json(silent=True, force=True)
     if isinstance(raw, dict):
         return raw
     return None

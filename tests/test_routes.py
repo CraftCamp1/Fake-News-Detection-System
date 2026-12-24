@@ -139,6 +139,39 @@ def test_analyze_media_rejects_non_object_body(client, body):
     assert "error" in response.get_json()
 
 
+@pytest.mark.parametrize("path", ["/api/predict", "/api/analyze-media"])
+@pytest.mark.parametrize(
+    ("body", "content_type"),
+    [
+        ("null", "application/json"),
+        ("{not json", "application/json"),
+        ('{"text": "unterminated', "application/json"),
+        ("null", "text/plain"),
+        ("[1, 2]", None),
+    ],
+)
+def test_api_rejects_null_and_malformed_bodies(client, path, body, content_type):
+    response = client.post(path, data=body, content_type=content_type)
+    assert response.status_code == 422
+    assert response.get_json()["error"] == "JSON body must be an object."
+
+
+@pytest.mark.parametrize("body", ["", "   \n"])
+def test_api_treats_a_blank_body_as_absent(client, body):
+    response = client.post("/api/predict", data=body, content_type="application/json")
+    assert response.status_code == 422
+    assert response.get_json()["error"] != "JSON body must be an object."
+
+    response = client.post("/api/analyze-media", data=body, content_type="application/json")
+    assert response.status_code != 200
+    assert response.get_json()["error"] != "JSON body must be an object."
+
+
+def test_analyze_media_form_post_without_a_file_keeps_its_message(client):
+    response = client.post("/api/analyze-media", data={"note": "no file"})
+    assert response.get_json()["error"] != "JSON body must be an object."
+
+
 def test_unknown_api_route_returns_json_404(client):
     response = client.get("/api/does-not-exist")
     assert response.status_code == 404
