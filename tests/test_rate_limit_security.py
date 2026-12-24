@@ -27,3 +27,41 @@ def test_invalid_api_keys_are_rate_limited_by_client_address():
     assert first.status_code == 401
     assert second.status_code == 429
     assert second.headers["Retry-After"]
+
+
+def test_html_fake_api_key_does_not_rotate_bucket():
+    client = make_client(api_keys=("correct-key",))
+    data = {"news_text": "The city council approved the new budget on Tuesday after a long public debate"}
+    first = client.post("/predict", data=data, headers={"X-API-Key": "fake-one"})
+    second = client.post("/predict", data=data, headers={"X-API-Key": "fake-two"})
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert second.content_type.startswith("text/html")
+    assert second.headers["Retry-After"]
+
+
+def test_api_fake_key_does_not_rotate_bucket_when_auth_disabled():
+    client = make_client()
+    text = {"text": "The city council approved the new budget on Tuesday after a long public debate"}
+    first = client.post("/api/predict", json=text, headers={"X-API-Key": "fake-one"})
+    second = client.post("/api/predict", json=text, headers={"X-API-Key": "fake-two"})
+    assert first.status_code == 200
+    assert second.status_code == 429
+
+
+def test_html_analyze_media_is_rate_limited():
+    client = make_client(api_keys=("correct-key",))
+    first = client.post("/analyze-media", data={})
+    second = client.post("/analyze-media", data={})
+    assert first.status_code != 429
+    assert second.status_code == 429
+    assert second.content_type.startswith("text/html")
+
+
+def test_html_predict_is_rate_limited():
+    client = make_client(api_keys=("correct-key",))
+    data = {"news_text": "The city council approved the new budget on Tuesday after a long public debate"}
+    first = client.post("/predict", data=data)
+    second = client.post("/predict", data=data)
+    assert first.status_code == 200
+    assert second.status_code == 429

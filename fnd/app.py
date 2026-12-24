@@ -88,11 +88,13 @@ def create_app(
 
     @app.before_request
     def protect_api():
-        if not request.path.startswith("/api/"):
+        is_api = request.path.startswith("/api/")
+        is_html_action = request.method == "POST" and request.path in {"/predict", "/analyze-media"}
+        if not is_api and not is_html_action:
             return None
         if request.method == "OPTIONS":
             return None
-        if settings.api_auth_enabled:
+        if is_api and settings.api_auth_enabled:
             provided = security.extract_api_key(request.headers)
             if not security.key_is_valid(provided, settings.api_keys):
                 if rate_limiter.enabled:
@@ -113,12 +115,24 @@ def create_app(
             # ProxyFix resolves remote_addr from the trusted hop; never trust the spoofable leftmost X-Forwarded-For entry.
             identifier = request.remote_addr or "unknown"
             provided = security.extract_api_key(request.headers)
-            if provided:
+            if is_api and settings.api_auth_enabled and provided:
                 identifier = "key:" + hashlib.sha256(provided.encode("utf-8")).hexdigest()[:16]
             result = rate_limiter.check(identifier)
             g.rate_limit_headers = result.headers()
             if not result.allowed:
-                response = jsonify({"error": "rate limit exceeded; try again later"})
+                if is_api:
+                    response = jsonify({"error": "rate limit exceeded; try again later"})
+                else:
+                    response = app.make_response(
+                        (
+                            render_template(
+                                "error.html",
+                                code=429,
+                                message="Too many requests. Please try again later.",
+                            ),
+                            429,
+                        )
+                    )
                 response.status_code = 429
                 response.headers.update(result.headers())
                 response.headers["Retry-After"] = str(result.reset_seconds)
