@@ -55,6 +55,7 @@ class SessionStore:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id)"
             )
+            self._ensure_fts(conn)
             conn.commit()
 
     @contextlib.contextmanager
@@ -140,3 +141,57 @@ class SessionStore:
             conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
             conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
             conn.commit()
+
+    @staticmethod
+    def _ensure_fts(conn: sqlite3.Connection) -> None:
+        index_exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name = 'messages_fts'"
+        ).fetchone()
+        if index_exists is None:
+            conn.execute(
+                "CREATE VIRTUAL TABLE messages_fts USING fts5(content, content='messages', content_rowid='id')"
+            )
+            conn.execute("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
+        conn.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS messages_fts_insert AFTER INSERT ON messages BEGIN
+                INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
+            END
+            """
+        )
+        conn.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS messages_fts_delete AFTER DELETE ON messages BEGIN
+                INSERT INTO messages_fts(messages_fts, rowid, content)
+                VALUES ('delete', old.id, old.content);
+            END
+            """
+        )
+        conn.execute(
+            """
+            CREATE TRIGGER IF NOT EXISTS messages_fts_update AFTER UPDATE OF content ON messages BEGIN
+                INSERT INTO messages_fts(messages_fts, rowid, content)
+                VALUES ('delete', old.id, old.content);
+                INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
+            END
+            """
+        )
+
+    def search(self, query: str, limit: int = 50) -> list[dict[str, Any]]:
+        """Find messages containing a phrase in the saved transcript."""
+        query = query.strip()
+        if not query or limit <= 0:
+            return []
+        phrase = '"' + query.replace('"', '""') + '"'
+        with self._lock, self._connect() as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute(
+                """
+                SELECT m.session_id, m.role, m.content, m.created_at
+                FROM messages_fts JOIN messages AS m ON m.id = messages_fts.rowid
+                WHERE messages_fts MATCH ?
+                ORDER BY rank, m.id DESC LIMIT ?
+                """,
+                (phrase, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
