@@ -14,14 +14,24 @@ remains offline-safe.
 from __future__ import annotations
 
 import logging
+import time
 
 from .brain.client import BrainClient, ProviderError
 from .brain.loop import BrainAgent, parse_json_object
 from .brain.prompts import build_system_prompt
-from .brain.runtime import ModelTarget, ResolvedRuntime, resolve_runtime
+from .brain.providers import get_provider
+from .brain.runtime import (
+    ModelTarget,
+    ResolvedRuntime,
+    probe_local_models,
+    resolve_runtime,
+)
 from .brain.tools import ToolRegistry, build_default_tools
 
 logger = logging.getLogger(__name__)
+
+# How long a local probe answer is reused, so /health does not probe on every call.
+STATUS_PROBE_TTL_SECONDS = 30.0
 
 
 class System2Agent:
@@ -47,6 +57,7 @@ class System2Agent:
         self._endpoint = (endpoint or "").strip()
         self._fallback_model = model or "qwen3"
         self._fallback_api_key = api_key
+        self._probe_cache: tuple[float, str, str] | None = None
 
     @classmethod
     def from_settings(cls, settings) -> System2Agent:
@@ -73,6 +84,47 @@ class System2Agent:
         if self._settings is not None:
             return True
         return bool(self._endpoint)
+
+    def status(self, *, probe_fn=probe_local_models, clock=time.monotonic) -> str:
+        """Describe the agent for ``/health`` without calling a model.
+
+        ``"ready"``: a client was given, or the local server answered its model list.
+        ``"offline"``: the local server did not answer.
+        ``"unverified"``: a hosted target has a key, or a custom endpoint needs none.
+        It is not called, so ``/health`` stays fast and costs nothing.
+        ``"off"``: a hosted provider has no key, so escalation cannot work.
+        """
+        if self._client is not None:
+            return "ready"
+        runtime = self._runtime
+        if runtime is None and self._settings is not None:
+            runtime = resolve_runtime(self._settings, probe=False)
+        if runtime is None:
+            runtime = self._resolve()
+        if runtime is None:
+            return "off"
+        target = runtime.target
+        if target.local:
+            return self._probe_status(target.base_url, probe_fn, clock)
+        if target.has_key:
+            return "unverified"
+        profile = get_provider(target.provider)
+        if profile is not None and not profile.requires_key:
+            return "unverified"
+        return "off"
+
+    def _probe_status(self, base_url: str, probe_fn, clock) -> str:
+        now = clock()
+        cached = self._probe_cache
+        if (
+            cached is not None
+            and cached[1] == base_url
+            and now - cached[0] < STATUS_PROBE_TTL_SECONDS
+        ):
+            return cached[2]
+        result = "ready" if probe_fn(base_url) else "offline"
+        self._probe_cache = (now, base_url, result)
+        return result
 
     def _resolve(self) -> ResolvedRuntime | None:
         if self._runtime is not None:

@@ -855,3 +855,72 @@ def test_session_store_roundtrip_extra_fields(tmp_path: Path):
     messages = store.load("s1")
     assert messages[0]["tool_calls"] == [{"id": "c1"}]
     assert messages[0]["reasoning"] == "why"
+
+
+def test_agent_status_is_offline_when_the_local_server_does_not_answer(clean_env):
+    from helpers import FakeModel
+
+    from fnd.app import create_app
+    from fnd.detector import Detector
+
+    settings = Settings(
+        enable_agent=True,
+        enable_web_check=False,
+        enable_ai_check=False,
+        brain_provider="ollama",
+        brain_base_url="http://127.0.0.1:9/v1",
+    )
+    detector = Detector(settings, transformer=FakeModel())
+    assert detector.engine_status()["agent"] == "offline"
+
+    app = create_app(settings, detector=detector)
+    app.config.update(TESTING=True)
+    body = app.test_client().get("/health").get_json()
+    assert body["engines"]["agent"] == "offline"
+
+
+def test_agent_status_is_ready_when_the_local_server_answers(clean_env):
+    settings = Settings(enable_agent=True, brain_provider="ollama")
+    agent = System2Agent.from_settings(settings)
+    assert agent.status(probe_fn=lambda url: ["qwen3"]) == "ready"
+
+
+def test_agent_status_reuses_a_recent_probe(clean_env):
+    calls = []
+
+    def probe(url):
+        calls.append(url)
+        return []
+
+    times = iter([0.0, 10.0, 40.0])
+    agent = System2Agent.from_settings(Settings(enable_agent=True, brain_provider="ollama"))
+    for _ in range(3):
+        assert agent.status(probe_fn=probe, clock=lambda: next(times)) == "offline"
+    assert len(calls) == 2  # probed at 0 s, reused at 10 s, probed again at 40 s
+
+
+def test_agent_status_for_hosted_providers(clean_env):
+    no_key = System2Agent.from_settings(Settings(enable_agent=True, brain_provider="openai"))
+    assert no_key.status() == "off"
+
+    with_key = System2Agent.from_settings(
+        Settings(enable_agent=True, brain_provider="openai", brain_api_key="sk-test")
+    )
+    assert with_key.status() == "unverified"
+
+    custom = System2Agent.from_settings(
+        Settings(enable_agent=True, brain_base_url="https://llm.example.com/v1")
+    )
+    assert custom.status() == "unverified"
+
+
+def test_agent_status_never_calls_a_hosted_model(clean_env, monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("status must not make a network call")
+
+    monkeypatch.setattr("requests.get", fail)
+    monkeypatch.setattr("requests.post", fail)
+    agent = System2Agent.from_settings(
+        Settings(enable_agent=True, brain_provider="openai", brain_api_key="sk-test")
+    )
+    assert agent.status() == "unverified"

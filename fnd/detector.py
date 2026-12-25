@@ -210,7 +210,12 @@ class Detector:
         else:
             status["ai"] = "ready"
         status["decision"] = self.gatekeeper.status() if self.gatekeeper else "off"
-        status["agent"] = "ready" if self.agent else "off"
+        if self.agent is None:
+            status["agent"] = "off"
+        else:
+            # A stand-in agent without status() (as in tests) counts as ready.
+            agent_status = getattr(self.agent, "status", None)
+            status["agent"] = agent_status() if callable(agent_status) else "ready"
         return status
 
     @staticmethod
