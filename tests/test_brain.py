@@ -784,6 +784,29 @@ def test_needs_escalation_band_and_conflict():
     assert needs_escalation({"label": "Real", "confidence": 50.0}, Settings()) is False
 
 
+def test_offline_keeps_only_local_heuristics(clean_env, capsys):
+    from fnd.detector import Detector
+
+    clean_env.setenv("FND_OFFLINE", "true")
+    settings = Settings(
+        offline=True,
+        enable_agent=True,
+        enable_nli=True,
+        decision_provider="http",
+        decision_endpoint="https://example.invalid/decide",
+    )
+    detector = Detector(settings)
+    assert detector.gatekeeper.provider is None
+    assert detector.gatekeeper.nli is None
+    assert detector.gatekeeper.checkworthy("The population increased by 30%.")[2]
+    assert detector.agent is None
+    assert brain_status(settings)["tools"] == ["evidence_stance", "extract_claim_terms"]
+    clean_env.setattr("fnd.brain.cli.resolve_runtime", lambda *a, **kw: pytest.fail("probe"))
+    assert brain_main(["status"]) == 0
+    assert json.loads(capsys.readouterr().out)["enable_agent"] is False
+    assert brain_main(["chat", "hello"]) == 1
+
+
 def test_brain_status_and_route(clean_env):
     from helpers import FakeModel
 

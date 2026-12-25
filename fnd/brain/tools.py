@@ -236,4 +236,6 @@ def build_default_tools(settings=None) -> ToolRegistry:
             handler=evidence_stance,
         ),
     ]
+    if getattr(settings, "offline", False):
+        tools = [tool for tool in tools if tool.name in {"extract_claim_terms", "evidence_stance"}]
     return ToolRegistry(tools)

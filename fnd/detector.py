@@ -137,7 +137,9 @@ class Detector:
         else:
             self.clickbait_detector = None
 
-        if agent is not None:
+        if settings.offline:
+            self.agent = None
+        elif agent is not None:
             self.agent = agent
         elif settings.enable_agent:
             # Resolve any local open-weight model or hosted BYOK provider via

@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 def resolve_auxiliary_runtime(settings):
     """Return a runtime for side tasks: own provider if set, else main."""
+    if getattr(settings, "offline", False):
+        return None
     provider = (getattr(settings, "aux_provider", "") or "").strip()
     if not provider:
         from .runtime import resolve_runtime  # noqa: PLC0415
