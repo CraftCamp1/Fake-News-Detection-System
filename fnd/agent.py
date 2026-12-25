@@ -49,7 +49,7 @@ class System2Agent:
         client: BrainClient | None = None,
         tools: ToolRegistry | None = None,
     ) -> None:
-        self._settings = settings
+        self._settings = None if getattr(settings, "offline", False) else settings
         self._runtime = runtime
         self._client = client
         self._tools = tools

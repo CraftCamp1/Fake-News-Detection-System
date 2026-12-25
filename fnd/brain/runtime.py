@@ -258,6 +258,8 @@ def resolve_runtime(
     probe_fn=probe_local_models,
 ) -> ResolvedRuntime:
     """Resolve the primary model target and its fallback chain."""
+    if getattr(settings, "offline", False):
+        raise ValueError("Model calls are disabled in offline mode.")
     explicit = normalise_provider_id(getattr(settings, "brain_provider", ""))
     model = (getattr(settings, "brain_model", "") or "").strip()
 

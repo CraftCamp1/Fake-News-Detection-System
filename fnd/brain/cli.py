@@ -50,6 +50,9 @@ def cmd_providers(_args) -> int:
 
 def cmd_status(args) -> int:
     settings = Settings.from_env()
+    if settings.offline:
+        print(json.dumps(brain_status(settings), indent=2))
+        return 0
     runtime = resolve_runtime(settings, probe=not args.no_probe)
     tools = build_default_tools(settings)
     payload = runtime.public()
@@ -168,14 +171,18 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command in {"chat", "test", "aux"} and Settings.from_env().offline:
+        print("Model calls are disabled in offline mode.", file=sys.stderr)
+        return 1
     return int(args.func(args) or 0)
 
 
 def brain_status(settings) -> dict:
     """Status payload for ``GET /api/brain``."""
-    runtime = resolve_runtime(settings, probe=False)
     tools = build_default_tools(settings)
-    payload = runtime.public()
+    if settings.offline:
+        return {"primary": None, "fallback": [], "tools": tools.names(), "enable_agent": False}
+    payload = resolve_runtime(settings, probe=False).public()
     payload["tools"] = tools.names()
     payload["enable_agent"] = bool(settings.enable_agent)
     payload["prompt_preview"] = build_system_prompt(tools=tools.names())[:400]

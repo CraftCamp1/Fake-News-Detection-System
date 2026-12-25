@@ -394,7 +394,7 @@ def _extract_decision(data) -> dict:
 
 def build_provider(settings) -> SystemOneProvider | None:
     name = (settings.decision_provider or "heuristic").lower()
-    if name == "heuristic" or not settings.enable_decision:
+    if settings.offline or name == "heuristic" or not settings.enable_decision:
         return None
     endpoint = settings.decision_endpoint.strip()
     if not endpoint:
@@ -435,7 +435,7 @@ class SystemOneGatekeeper:
         self.provider = provider if provider is not None else build_provider(settings)
         if nli is not None:
             self.nli = nli
-        elif getattr(settings, "enable_nli", False):
+        elif not settings.offline and getattr(settings, "enable_nli", False):
             self.nli = LocalNLI(settings.nli_model)
         else:
             self.nli = None
