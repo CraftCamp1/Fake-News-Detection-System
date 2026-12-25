@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 
+import fakeredis
 from helpers import FakeModel
 
 from fnd import audit, provenance, webhooks
@@ -241,6 +242,21 @@ def test_rate_limiter_redis_uses_atomic_eval():
     assert first.reset_seconds == 60
     assert len(redis.calls) == 1
     assert "EXPIRE" in redis.calls[0][0]
+
+
+def test_rate_limiter_repairs_missing_expiry():
+    redis = fakeredis.FakeRedis()
+    limiter = RateLimiter(2, window_seconds=60)
+    limiter._client = redis
+    key = limiter.prefix + "client"
+    redis.set(key, 2)
+
+    assert not limiter.check("client").allowed
+    assert 0 < redis.ttl(key) <= 60
+
+    redis.expire(key, 10)
+    limiter.check("client")
+    assert 0 < redis.ttl(key) <= 10
 
 
 def test_rate_limiter_redis_error_falls_back_to_memory():
