@@ -176,7 +176,7 @@ class Detector:
 
         web_checker = None
         if settings.web_enabled:
-            web_checker = WebChecker(settings).check
+            web_checker = WebChecker(settings)
 
         ai_detector = None
         if settings.enable_ai_check:
@@ -196,8 +196,11 @@ class Detector:
 
         if self.web_checker is None:
             status["web"] = "disabled" if self.settings.offline else "off"
+        elif isinstance(self.web_checker, WebChecker):
+            status["web"] = self.web_checker.status()
         else:
-            status["web"] = "ready"
+            # A bare callable has no readiness probe.
+            status["web"] = "enabled"
 
         status["transformer"] = self._backend_status(self.transformer)
         status["legacy"] = self._backend_status(self.legacy)
@@ -335,13 +338,16 @@ class Detector:
             return None, {"enabled": False}, claims
 
         content = self.gatekeeper.classify_content(text)
-        try:
-            checkworthy, worth_score, claims = self.gatekeeper.checkworthy(
-                text, max_claims=self.settings.max_claims
-            )
-        except Exception as exc:  # noqa: BLE001 - gatekeeper must not stop the run
-            logger.info("Check-worthiness failed: %s", exc)
-            checkworthy, worth_score, claims = True, 0.0, []
+        if self.settings.enable_claims:
+            try:
+                checkworthy, worth_score, claims = self.gatekeeper.checkworthy(
+                    text, max_claims=self.settings.max_claims
+                )
+            except Exception as exc:  # noqa: BLE001 - gatekeeper must not stop the run
+                logger.info("Check-worthiness failed: %s", exc)
+                checkworthy, worth_score, claims = True, 0.0, []
+        else:
+            checkworthy, worth_score, claims = True, 0.0, ()
         trail.append(
             TrailStep(
                 "decision",
