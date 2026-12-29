@@ -263,7 +263,7 @@ def test_oversized_image_rejected_without_decoding(monkeypatch):
 
     classify = media._classify_image(b"fake-bytes", "fake-model")
     assert "error" in classify and "pixel limit" in classify["error"]
-    assert fake_image_module.MAX_IMAGE_PIXELS == 10_000
+    assert fake_image_module.MAX_IMAGE_PIXELS == 89_478_485
 
     meta = provenance.extract_metadata(b"fake-bytes", "big.png")
     assert "pixel limit" in meta["image"]["error"]

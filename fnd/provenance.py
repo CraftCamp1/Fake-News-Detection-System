@@ -50,15 +50,10 @@ def open_bounded_image(
     pixel_limit = MAX_IMAGE_PIXELS if max_pixels is None else max_pixels
     dim_limit = MAX_IMAGE_DIMENSION if max_dimension is None else max_dimension
 
-    if hasattr(Image, "MAX_IMAGE_PIXELS"):
-        current = Image.MAX_IMAGE_PIXELS
-        if current is None or current > pixel_limit:
-            Image.MAX_IMAGE_PIXELS = pixel_limit
-
     try:
         image = Image.open(source)
     except Exception as exc:  # noqa: BLE001
-        if exc.__class__.__name__ == "DecompressionBombError":
+        if "DecompressionBomb" in exc.__class__.__name__:
             raise ValueError(
                 f"Image exceeds the {pixel_limit} pixel limit."
             ) from exc
